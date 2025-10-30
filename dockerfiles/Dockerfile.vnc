@@ -1,0 +1,119 @@
+# Reachy Mini MuJoCo Simulation - VNC Docker Image
+# Provides 3D viewer access via web browser (noVNC)
+
+FROM ubuntu:22.04
+
+# Prevent interactive prompts during package installation
+ENV DEBIAN_FRONTEND=noninteractive
+
+# Install system dependencies
+RUN apt-get update && apt-get install -y \
+    # Python and pip
+    python3.10 \
+    python3-pip \
+    python3.10-venv \
+    # OpenGL and graphics libraries
+    libgl1-mesa-glx \
+    libgl1-mesa-dri \
+    mesa-utils \
+    libglu1-mesa \
+    libglew2.2 \
+    libglfw3 \
+    # X11 and window management
+    libx11-6 \
+    libxext6 \
+    libxrender1 \
+    libxrandr2 \
+    libxi6 \
+    libxcursor1 \
+    libxinerama1 \
+    libxcb1 \
+    libxkbcommon0 \
+    # GLib for OpenCV
+    libglib2.0-0 \
+    # Audio libraries (even though disabled, prevents import errors)
+    libportaudio2 \
+    libasound2 \
+    # Git and Git LFS
+    git \
+    git-lfs \
+    # VNC server and virtual display
+    x11vnc \
+    xvfb \
+    # Window manager
+    fluxbox \
+    # noVNC for web-based VNC access
+    novnc \
+    websockify \
+    # Utilities
+    wget \
+    curl \
+    ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+
+# Set working directory
+WORKDIR /app
+
+# Copy repository files
+COPY . /app/
+
+# Initialize Git LFS and pull model files
+RUN git lfs install && \
+    git lfs pull || echo "Warning: Git LFS pull failed, continuing anyway..."
+
+# Upgrade pip to support PEP 660 editable installs
+RUN pip3 install --no-cache-dir --upgrade pip setuptools wheel
+
+# Install Python dependencies
+# Note: Some packages like reachy_mini_motor_controller are not on PyPI
+# They will be installed via the editable install below
+RUN pip3 install --no-cache-dir \
+    'numpy>=2.2.5,<2.3.0' \
+    'scipy==1.15.3' \
+    'opencv-python<=5.0' \
+    psutil \
+    jinja2 \
+    'uvicorn[standard]' \
+    fastapi \
+    pyserial \
+    'huggingface-hub==0.34.4' \
+    asgiref \
+    aiohttp \
+    'log-throttling==0.0.3' \
+    'pyusb>=1.2.1' \
+    'libusb_package>=1.0.26.3' \
+    pyyaml \
+    filelock \
+    packaging \
+    cffi \
+    'mujoco==3.3.0'
+
+# Install reachy-mini package
+# Use pip install (not -e) for Docker to avoid editable install issues
+RUN pip3 install --no-cache-dir '.[mujoco,dev]'
+
+# Create startup script directory
+RUN mkdir -p /usr/local/bin
+
+# Copy entrypoint script
+COPY dockerfiles/docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
+RUN chmod +x /usr/local/bin/docker-entrypoint.sh
+
+# Expose ports
+# 8000: Reachy Mini REST API and web dashboard
+# 5900: VNC server (for VNC clients)
+# 6080: noVNC web interface (browser-based VNC)
+EXPOSE 8000 5900 6080
+
+# Set environment variables for rendering
+ENV MUJOCO_GL=glfw
+ENV DISPLAY=:99
+ENV LIBGL_ALWAYS_SOFTWARE=1
+ENV MESA_GL_VERSION_OVERRIDE=3.3
+
+# Health check
+HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=3 \
+    CMD curl -f http://localhost:8000/api/state/full || exit 1
+
+# Set entrypoint
+ENTRYPOINT ["/usr/local/bin/docker-entrypoint.sh"]

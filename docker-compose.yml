@@ -1,0 +1,51 @@
+version: '3.8'
+
+services:
+  # VNC-enabled simulation with 3D viewer accessible via web browser
+  reachy-vnc:
+    build:
+      context: .
+      dockerfile: dockerfiles/Dockerfile.vnc
+    container_name: reachy-mini-vnc
+    ports:
+      - "8000:8000"   # REST API and web dashboard
+      - "5900:5900"   # VNC server (for VNC clients)
+      - "6080:6080"   # noVNC web interface
+    environment:
+      - MUJOCO_GL=glfw
+      - DISPLAY=:99
+      - LIBGL_ALWAYS_SOFTWARE=1
+      - MESA_GL_VERSION_OVERRIDE=3.3
+    restart: unless-stopped
+    profiles: ["vnc"]
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/api/state/full"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+
+  # Headless simulation (no 3D viewer, API/dashboard only)
+  reachy-headless:
+    build:
+      context: .
+      dockerfile: dockerfiles/Dockerfile.headless
+    container_name: reachy-mini-headless
+    ports:
+      - "8000:8000"   # REST API and web dashboard
+    environment:
+      - MUJOCO_GL=osmesa
+      - LIBGL_ALWAYS_SOFTWARE=1
+    restart: unless-stopped
+    profiles: ["headless"]
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/api/state/full"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+
+# Default network
+networks:
+  default:
+    name: reachy-mini-network
